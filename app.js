@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-const CONFIG={SCRIPT_URL:"PEGA_AQUI_LA_URL_NUEVA_DE_TU_APPS_SCRIPT"};
+const CONFIG={SCRIPT_URL:"https://script.google.com/macros/s/AKfycbyv9lhKqoKJPZ_Bf8znVuf1WFuF6AojEWDrdBiC4bTvk8odCYNYGyIbGD7yrs7rZmmoAA/exec"};
 let currentUser=null, loaded=null, activeSheet=null;
 function setMsg(id,msg,type=""){const el=$(id);el.textContent=msg;el.className="message "+type}
 function api(action,data={}){if(CONFIG.SCRIPT_URL.startsWith("PEGA_"))throw new Error("Configura la URL de implementación de Apps Script en app.js.");return fetch(CONFIG.SCRIPT_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,...data})}).then(r=>r.json())}
