@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-const CONFIG={SCRIPT_URL:"PEGA_AQUI_LA_URL_NUEVA_DE_TU_APPS_SCRIPT"};
+const CONFIG={SCRIPT_URL:"https://script.google.com/macros/s/AKfycbyv9lhKqoKJPZ_Bf8znVuf1WFuF6AojEWDrdBiC4bTvk8odCYNYGyIbGD7yrs7rZmmoAA/exec"};
 let currentUser=null,sessionToken="",loaded=null;
 async function api(action,data={}){if(CONFIG.SCRIPT_URL.startsWith("PEGA_"))throw new Error("Configura la URL de Apps Script en app.js.");const res=await fetch(CONFIG.SCRIPT_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,...data})});return res.json()}
 async function loadUsers(){const s=$("userSelect");try{const r=await api("listLoginUsers");if(!r.ok)throw Error(r.message||"No fue posible consultar usuarios.");s.innerHTML='<option value="">Selecciona tu nombre...</option>'+r.users.map(u=>`<option value="${esc(u.id)}">${esc(u.nombre)}</option>`).join("");if(!r.users.length)s.innerHTML='<option value="">No hay usuarios activos</option>'}catch(e){s.innerHTML='<option value="">Error al cargar usuarios</option>';msg("loginMsg",e.message,"error")}}
