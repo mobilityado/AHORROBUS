@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-const CONFIG={SCRIPT_URL:"https://script.google.com/macros/s/AKfycbyv9lhKqoKJPZ_Bf8znVuf1WFuF6AojEWDrdBiC4bTvk8odCYNYGyIbGD7yrs7rZmmoAA/exec"};
+const CONFIG={SCRIPT_URL:"PEGA_AQUI_LA_URL_NUEVA_DE_TU_APPS_SCRIPT"};
 let currentUser=null,sessionToken="",loaded=null;
 async function api(action,data={}){if(CONFIG.SCRIPT_URL.startsWith("PEGA_"))throw new Error("Configura la URL de Apps Script en app.js.");const res=await fetch(CONFIG.SCRIPT_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,...data})});return res.json()}
 async function loadUsers(){const s=$("userSelect");try{const r=await api("listLoginUsers");if(!r.ok)throw Error(r.message||"No fue posible consultar usuarios.");s.innerHTML='<option value="">Selecciona tu nombre...</option>'+r.users.map(u=>`<option value="${esc(u.id)}">${esc(u.nombre)}</option>`).join("");if(!r.users.length)s.innerHTML='<option value="">No hay usuarios activos</option>'}catch(e){s.innerHTML='<option value="">Error al cargar usuarios</option>';msg("loginMsg",e.message,"error")}}
@@ -19,5 +19,27 @@ function renderChecks(){$("checksList").innerHTML=loaded.checks.map(c=>`<div cla
 function allSheets(){return AhorroBusEngine.REQUIRED.flatMap(r=>loaded.reports[r.key].sheets.map(s=>({key:r.key,...s})))}
 function renderSheets(){const ss=allSheets();$("sheetSelect").innerHTML=ss.map((s,i)=>`<option value="${i}">${esc(s.name)} · ${esc(s.key)}</option>`).join("");$("sheetSelect").onchange=()=>renderTable(ss[Number($("sheetSelect").value)]);renderTable(ss[0])}
 function renderTable(s){$("previewTable").innerHTML=s.rows.slice(0,300).map((r,i)=>"<tr>"+r.map(c=>i===0?`<th>${esc(c)}</th>`:`<td>${esc(c)}</td>`).join("")+"</tr>").join("")||"<tr><td>Sin registros</td></tr>"}
-$("downloadBtn").onclick=()=>{if(!loaded)return;XLSX.writeFile(AhorroBusEngine.workbook(loaded),`AHORROBUS_Control_${new Date().toISOString().slice(0,10)}.xlsx`)};
+$("downloadBtn").onclick=()=>{if(!loaded)return;downloadExecutiveWorkbook(loaded)};
 renderChecklist({});
+async function downloadExecutiveWorkbook(data){
+ const wb=new ExcelJS.Workbook(); wb.creator="AHORROBUS"; wb.subject="Informe ejecutivo de conciliación"; wb.title="AHORROBUS | Conciliación"; wb.created=new Date();
+ const navy="0B4778", gold="C89B3C", pale="EAF1F6", ink="263746", white="FFFFFF";
+ function title(ws,text,lastCol){ws.mergeCells(1,1,1,lastCol);let c=ws.getCell(1,1);c.value=text;c.fill={type:"pattern",pattern:"solid",fgColor:{argb:navy}};c.font={name:"Aptos Display",size:16,bold:true,color:{argb:white}};c.alignment={vertical:"middle"};ws.getRow(1).height=34}
+ function header(row){row.eachCell(c=>{c.fill={type:"pattern",pattern:"solid",fgColor:{argb:navy}};c.font={bold:true,color:{argb:white},size:10};c.alignment={vertical:"middle",wrapText:true};c.border={bottom:{style:"medium",color:{argb:gold}}}})}
+ let sum=wb.addWorksheet("Resumen ejecutivo",{views:[{state:"frozen",ySplit:4}]});
+ title(sum,"AHORROBUS | INFORME EJECUTIVO DE CONCILIACIÓN",4);
+ sum.addRow([""]);sum.addRow(["Periodo", $("periodLabel").textContent,"Generado",new Date().toLocaleString("es-MX")]);
+ sum.addRow([""]);let h=sum.addRow(["ESTADO","COMPONENTE","RESULTADO","OBSERVACIÓN"]);header(h);
+ const ok=data.checks.filter(x=>x.status==="ok").length,warn=data.checks.filter(x=>x.status==="warn").length;
+ sum.addRow([warn?"REVISAR":"VALIDACIONES BASE","Integridad de fuentes",`${ok} correctas / ${warn} por revisar`,"Validaciones automatizadas sobre archivos recibidos."]);
+ sum.addRow(["PENDIENTE","Conciliación global JDE vs ADS vs CIA","No liberada como conciliación definitiva","Se requiere validar correspondencia por cuenta, signo, lote, punto de venta, compensaciones y saldos iniciales conforme al modelo autorizado."]);
+ sum.addRow(["EN REVISIÓN","Saldos iniciales y ajustes","No calculados en esta corrida","Los cinco reportes operativos no sustituyen la base histórica y los auxiliares del modelo."]);
+ sum.addRow(["EN REVISIÓN","Diferencias por lote / centro de pago","No liberadas","No se aplican cruces aproximados que puedan ocultar diferencias reales."]);
+ sum.columns=[{width:18},{width:34},{width:35},{width:100}];
+ sum.eachRow((r,i)=>{if(i>4){r.eachCell(c=>{c.font={name:"Aptos",size:10,color:{argb:ink}};c.alignment={vertical:"top",wrapText:true};c.border={bottom:{style:"hair",color:{argb:"D8E0E7"}}}});r.height=34}});
+ let val=wb.addWorksheet("Validaciones");title(val,"MATRIZ DE VALIDACIONES",3);val.addRow([]);header(val.addRow(["ESTADO","VALIDACIÓN","DETALLE"]));
+ data.checks.forEach(x=>val.addRow([x.status==="ok"?"CORRECTO":"REVISAR",x.title,x.detail]));
+ val.columns=[{width:16},{width:42},{width:105}];val.eachRow((r,i)=>{if(i>2){r.eachCell(c=>{c.alignment={wrapText:true,vertical:"top"};c.font={size:10,color:{argb:ink}};c.border={bottom:{style:"hair",color:{argb:"D8E0E7"}}}});r.height=30}});
+ for(const r of AhorroBusEngine.REQUIRED){const rep=data.reports[r.key];for(const sh of rep.sheets){let nm=(r.key+"_"+sh.name).replace(/[\\/?*[\]:]/g," ").slice(0,31);if(wb.getWorksheet(nm))nm=(nm.slice(0,25)+"_"+wb.worksheets.length).slice(0,31);const ws=wb.addWorksheet(nm,{views:[{state:"frozen",ySplit:1}]});const rows=sh.rows||[];rows.forEach(row=>ws.addRow(row.map(v=>v instanceof Date?v:v===null?null:v)));if(rows.length){header(ws.getRow(1));ws.autoFilter={from:{row:1,column:1},to:{row:1,column:Math.max(1,rows[0].length)}};for(let c=1;c<=Math.min(rows[0].length,40);c++)ws.getColumn(c).width=18;ws.eachRow((row,i)=>{if(i>1)row.eachCell(cell=>{if(typeof cell.value==="number"&&Math.abs(cell.value)>999)cell.numFmt='#,##0.00;[Red]-#,##0.00';cell.font={name:"Aptos",size:9,color:{argb:ink}}})})}}}
+ const buf=await wb.xlsx.writeBuffer();const blob=new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=`AHORROBUS_Informe_Ejecutivo_${new Date().toISOString().slice(0,10)}.xlsx`;link.click();URL.revokeObjectURL(url)
+}
