@@ -1,31 +1,17 @@
 <!doctype html>
-<html lang="es">
-<head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#10243a"><title>AHORROBUS | Conciliación</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-</head>
-<body>
-  <div class="shell">
-    <header class="topbar"><div class="brand"><div class="brandmark">A</div><div><b>AHORROBUS</b><small>CONCILIACIÓN · CONTROL · TRAZABILIDAD</small></div></div><div id="userBadge" class="user-badge hidden"></div></header>
-    <main>
-      <section id="loginView" class="login-wrap">
-        <div class="login-card"><div class="eyebrow">ACCESO SEGURO</div><h1>Bienvenido</h1><p>Ingresa con tu usuario registrado.</p>
-          <form id="loginForm"><label>Usuario<input id="username" autocomplete="username" required></label><label>Contraseña<input id="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">Iniciar sesión</button></form><div id="loginMsg" class="message"></div>
-        </div>
-      </section>
-      <section id="appView" class="hidden">
-        <div class="welcome"><div><div class="eyebrow">CENTRO DE CONCILIACIÓN</div><h1>Procesamiento de reportes</h1><p>Carga los cinco reportes del periodo para validar su estructura y preparar el análisis.</p></div><button id="logoutBtn" class="outline">Cerrar sesión</button></div>
-        <div class="stats"><div class="stat"><small>REPORTES REQUERIDOS</small><strong>05</strong></div><div class="stat"><small>ARCHIVOS CARGADOS</small><strong id="loadedCount">0 / 5</strong></div><div class="stat"><small>PERIODO DETECTADO</small><strong id="periodLabel">—</strong></div></div>
-        <div class="panel"><div class="panel-head"><div><h2>1. Carga de archivos</h2><p>Selecciona los reportes originales. Se procesan localmente en tu navegador.</p></div><span class="pill">XLS / XLSX</span></div>
-          <div id="fileList" class="file-list"></div>
-          <div class="actions"><button id="processBtn" class="primary" disabled>Validar y procesar reportes</button><button id="clearBtn" class="outline">Limpiar carga</button></div><div id="processMsg" class="message"></div>
-        </div>
-        <div id="resultsPanel" class="panel hidden"><div class="panel-head"><div><h2>2. Resultado de validación</h2><p>Vista de las hojas detectadas y sus registros.</p></div><button id="downloadBtn" class="primary" disabled>Descargar Excel de carga</button></div><div id="summary" class="summary-grid"></div><div class="tabs" id="sheetTabs"></div><div class="table-wrap"><table id="previewTable"></table></div><p class="note">Esta versión valida e integra los datos fuente en un libro de trabajo. La conciliación contable final (cruces, reglas y formato idéntico al archivo modelo) debe completarse contra las reglas de negocio confirmadas; no se presentan estos datos como conciliación final.</p></div>
-      </section>
-    </main>
-    <footer>AHORROBUS · Aplicación de conciliación · Los archivos seleccionados no se envían a este sitio.</footer>
-  </div>
-  <script src="conciliacion.js"></script><script src="app.js"></script>
-</body></html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101f33"><title>AHORROBUS | Control financiero</title>
+<link rel="stylesheet" href="styles.css"><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script></head>
+<body><div class="app-shell">
+<header class="topbar"><div class="brand"><div class="brand-icon">A</div><div><strong>AHORROBUS</strong><span>FINANZAS · CONCILIACIÓN · CONTROL</span></div></div><div id="sessionBadge" class="session-badge hidden"></div></header>
+<main>
+<section id="loginView" class="login-layout"><div class="login-aside"><div class="eyebrow">PLATAFORMA FINANCIERA</div><h1>Conciliación con<br><em>claridad y control.</em></h1><p>Centraliza reportes, valida periodos y revisa diferencias desde un solo espacio de trabajo.</p><div class="aside-foot">AHORROBUS <span>·</span> CONTROL INTERNO</div></div>
+<div class="login-card"><div class="login-symbol">AB</div><div class="eyebrow">ACCESO A LA PLATAFORMA</div><h2>Iniciar sesión</h2><p>Selecciona tu nombre e ingresa tu contraseña.</p><form id="loginForm"><label>Nombre de usuario<select id="userSelect" required><option value="">Cargando usuarios...</option></select></label><label>Contraseña<input id="password" type="password" autocomplete="current-password" placeholder="Ingresa tu contraseña" required></label><button class="btn-primary" id="loginBtn" type="submit">Entrar <span>→</span></button></form><div id="loginMsg" class="message"></div><div class="secure-note"><span class="lock">▣</span> Acceso protegido · Usuarios autorizados</div></div></section>
+<section id="appView" class="hidden">
+<div class="page-heading"><div><div class="eyebrow">PANEL DE CONTROL / CONCILIACIÓN</div><h1>Centro de conciliación</h1><p>Importa los reportes del periodo y ejecuta las validaciones de integridad.</p></div><button id="logoutBtn" class="btn-quiet">Cerrar sesión ↗</button></div>
+<div class="metric-row"><div class="metric"><span>ARCHIVOS REQUERIDOS</span><strong>05</strong><small>Fuentes del proceso</small></div><div class="metric"><span>ARCHIVOS IDENTIFICADOS</span><strong id="loadedCount">00 / 05</strong><small>Detectados automáticamente</small></div><div class="metric"><span>PERIODO DETECTADO</span><strong id="periodLabel">—</strong><small>Fechas de los reportes</small></div><div class="metric"><span>ESTADO DEL PROCESO</span><strong id="processStatus">En espera</strong><small id="processSub">Carga los archivos para iniciar</small></div></div>
+<div class="workspace-grid"><section class="card upload-card"><div class="section-top"><div><div class="step">01 / IMPORTACIÓN</div><h2>Cargar reportes</h2><p>Selecciona los archivos Excel o un ZIP con los cinco reportes.</p></div><div class="file-stamp">XLS · XLSX · ZIP</div></div>
+<label class="dropzone" for="filePicker"><div class="upload-icon">↑</div><strong>Arrastra tus archivos aquí</strong><span>o <u>examinar archivos</u></span><small>Un solo selector · Puedes elegir varios Excel o un ZIP</small><input id="filePicker" type="file" accept=".xlsx,.xls,.zip,application/zip" multiple></label>
+<div id="fileQueue" class="file-queue"><div class="empty-queue">Aún no hay archivos seleccionados.</div></div><div class="button-row"><button id="processBtn" class="btn-primary" disabled>Ejecutar validaciones <span>→</span></button><button id="clearBtn" class="btn-secondary">Limpiar</button></div><div id="processMsg" class="message"></div></section>
+<section class="card checklist-card"><div class="step">02 / FUENTES</div><h2>Control de recepción</h2><p>El sistema identifica cada reporte por su nombre y contenido.</p><div id="sourceChecklist" class="source-checklist"></div><div class="check-foot"><span class="dot"></span> Los archivos se procesan localmente en tu navegador.</div></section></div>
+<section id="resultsPanel" class="card results-card hidden"><div class="section-top"><div><div class="step">03 / RESULTADOS</div><h2>Comprobaciones del periodo</h2><p>Revisión de integridad, fechas y consistencia de las fuentes.</p></div><button id="downloadBtn" class="btn-primary" disabled>Descargar libro de control ↓</button></div><div id="checksList" class="checks-list"></div><div class="result-note"><b>Alcance de la comprobación:</b> esta versión automatiza controles de recepción, estructura, periodo y consistencia de totales diarios ADS. Las conciliaciones contables detalladas por centro de pago, lote y cuenta se marcarán como pendientes cuando no exista una regla de cruce inequívoca; no se clasificarán como conciliadas por aproximación.</div><div class="table-heading"><div><h3>Detalle de fuentes</h3><p>Vista previa de los registros importados.</p></div><select id="sheetSelect" class="sheet-select"></select></div><div class="table-wrap"><table id="previewTable"></table></div></section>
+</section></main><footer><span>AHORROBUS</span> · PLATAFORMA DE CONCILIACIÓN <span class="footer-right">CONTROL FINANCIERO</span></footer></div><script src="conciliacion.js"></script><script src="app.js"></script></body></html>
