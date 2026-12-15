@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-const CONFIG={SCRIPT_URL:"PEGA_AQUI_URL_DE_APPS_SCRIPT"};
+const CONFIG={SCRIPT_URL:"https://script.google.com/macros/s/AKfycbyv9lhKqoKJPZ_Bf8znVuf1WFuF6AojEWDrdBiC4bTvk8odCYNYGyIbGD7yrs7rZmmoAA/exec"};
 let currentUser=null,sessionToken="",selected=[],loaded=null;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function msg(id,t,c=""){const e=$(id);if(e){e.textContent=t;e.className="message "+c}}
