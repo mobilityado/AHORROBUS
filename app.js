@@ -21,5 +21,66 @@ function renderGlobal(){const rows=[['RECARGAS','JDE vs ADS'],['REDENCIONES CIA'
 function allSheets(){return AhorroBusEngine.REQUIRED.flatMap(r=>loaded.reports[r.key].sheets.map(s=>({key:r.key,...s})))}
 function renderSheets(){const ss=allSheets();$('tabs').innerHTML=ss.map((s,i)=>`<button type="button" class="tab ${i===0?'active':''}" data-sheet="${i}" aria-pressed="${i===0?'true':'false'}" title="Ver hoja ${esc(s.name)}">${esc(s.name)}</button>`).join('')+'<div class="tab-hint">Selecciona una pestaña para consultar su contenido. La pestaña naranja es la que está activa.</div>';$('tabs').querySelectorAll('[data-sheet]').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>{const active=x===b;x.classList.toggle('active',active);x.setAttribute('aria-pressed',active?'true':'false')});renderSheet(ss[Number(b.dataset.sheet)])});renderSheet(ss[0])}
 function renderSheet(s){const head=$('detailHead'),body=$('detailBody');const old=document.getElementById('sheetCaption');if(old)old.remove();const cap=document.createElement('div');cap.id='sheetCaption';cap.className='sheet-caption';cap.innerHTML=`<span>${esc(s.name)}</span><small>${Math.max(0,s.rows.length-1).toLocaleString('es-MX')} filas en fuente · Vista previa hasta 150 filas</small>`;head.parentElement.parentElement.insertBefore(cap,head.parentElement);head.innerHTML='<tr>'+(s.rows[0]||[]).map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>';body.innerHTML=s.rows.slice(1,151).map(r=>'<tr>'+r.map(c=>`<td>${esc(c instanceof Date?c.toLocaleDateString('es-MX'):c)}</td>`).join('')+'</tr>').join('')||'<tr><td class="empty">Sin registros</td></tr>'}
-$('downloadBtn').onclick=()=>{if(!loaded)return;XLSX.writeFile(AhorroBusEngine.workbook(loaded),`AHORROBUS_Control_${new Date().toISOString().slice(0,10)}.xlsx`)};
+function abDate(v){
+ if(v instanceof Date&&!isNaN(v))return new Date(v.getFullYear(),v.getMonth(),v.getDate());
+ if(typeof v==='number'&&v>20000){const d=XLSX.SSF.parse_date_code(v);if(d)return new Date(d.y,d.m-1,d.d)}
+ const x=String(v??'').trim();let m=x.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);if(m)return new Date(+m[1],+m[2]-1,+m[3]);m=x.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);if(m)return new Date(+m[3],+m[2]-1,+m[1]);return null;
+}
+function abNum(v){if(typeof v==='number'&&Number.isFinite(v))return v;if(v===null||v===undefined||v==='')return 0;const n=Number(String(v).replace(/[$,\s]/g,''));return Number.isFinite(n)?n:0}
+function abKey(d){return d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:''}
+function abAddSheet(wb,name,headers,rows,widths){
+ const ws=wb.addWorksheet(name);ws.views=[{state:'frozen',ySplit:1}];ws.addRow(headers);
+ rows.forEach(r=>ws.addRow(r));ws.autoFilter={from:{row:1,column:1},to:{row:1,column:headers.length}};
+ ws.getRow(1).height=32;ws.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'},name:'Aptos',size:10};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF183448'}};c.alignment={vertical:'middle',wrapText:true};c.border={bottom:{style:'medium',color:{argb:'FFE97832'}}}});
+ widths.forEach((w,i)=>ws.getColumn(i+1).width=w);
+ for(let r=2;r<=ws.rowCount;r++){const row=ws.getRow(r);row.eachCell(c=>{c.font={name:'Aptos',size:9,color:{argb:'FF263746'}};c.alignment={vertical:'top'};if(r%2===0)c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF3F6F8'}};if(c.value instanceof Date)c.numFmt='dd/mm/yyyy';else if(typeof c.value==='number')c.numFmt='#,##0.00;[Red]-#,##0.00;–'});}
+ return ws;
+}
+function addAccountingSheets(wb){
+ const jde=[],cia=[],adsRec=[],adsRed=[],dailyMap=new Map(),centerMap=new Map(),adsDaily=new Map();
+ const jdefs=[['jde_devengar','DEVENGAR'],['jde_venta','VENTA TARJETAS'],['jde_descuento','DESCUENTO SOBRE VENTAS']];
+ for(const [key,kind] of jdefs){const report=loaded.reports[key],rows=report?.sheets?.[0]?.rows||[];for(const r of rows.slice(11)){if(!r||r.length<15||(r[1]===undefined&&r[7]===undefined))continue;const d=abDate(r[2]),bd=abDate(r[8]);const debit=typeof r[12]==='number'?r[12]:(typeof r[11]==='number'?r[11]:0);const credit=typeof r[14]==='number'?r[14]:0;const amount=debit+credit;jde.push([kind,d,bd,r[0]??'',r[1]??'',r[3]??'',r[7]??'',r[9]??'',r[11]??'',r[14]??'',debit,credit,amount,r[19]??'',r[20]??'']);if(d){const k=abKey(d)+'|'+kind;const a=dailyMap.get(k)||{amount:0,count:0,date:d,kind};a.amount+=amount;a.count++;dailyMap.set(k,a)}}}
+ const cr=loaded.reports.cia?.sheets?.[0]?.rows||[];for(const r of cr.slice(4)){if(!r||r[0]===undefined||r[0]==='')continue;const d=abDate(r[2]);const x=[r[0],r[1]??'',d,abNum(r[3]),abNum(r[4]),abNum(r[5]),abNum(r[6])];cia.push(x);if(d){const k=abKey(d)+'|'+String(r[0]);const a=centerMap.get(k)||{date:d,center:r[0],count:0,onboard:0,ticket:0,prepaid:0,total:0};a.count++;a.onboard+=x[3];a.ticket+=x[4];a.prepaid+=x[5];a.total+=x[6];centerMap.set(k,a)}}
+ const ads=loaded.reports.ads;const tot=ads?.sheets?.find(x=>AhorroBusEngine.REQUIRED&&String(x.name).toUpperCase()==='TOTALES');for(const r of (tot?.rows||[]).slice(3)){if(!r)continue;for(const [ix,key] of [[1,'RECARGAS'],[4,'REDENCIONES CIA'],[7,'REDENCIONES TAQUILLA']]){const d=abDate(r[ix]);if(d){const k=abKey(d),a=adsDaily.get(k)||{date:d,RECARGAS:0,'REDENCIONES CIA':0,'REDENCIONES TAQUILLA':0};a[key]=abNum(r[ix+1]);adsDaily.set(k,a)}}}
+ const rec=ads?.sheets?.find(x=>String(x.name).toUpperCase().startsWith('RECARGAS NOV'));for(const r of (rec?.rows||[]).slice(2)){const d=abDate(r?.[0]);if(d)adsRec.push([d,r[1]??'',r[2]??'',abNum(r[3]),abNum(r[4]),abNum(r[5]),abNum(r[6])])}
+ const red=ads?.sheets?.find(x=>String(x.name).toUpperCase().startsWith('REDENCIONES ERPCO'));for(const r of (red?.rows||[]).slice(2)){const d=abDate(r?.[0]);if(d)adsRed.push([d,r[1]??'',r[2]??'',r[3]??'',abNum(r[4]),abNum(r[5])])}
+ const dates=new Set([...Array.from(dailyMap.values()).map(x=>abKey(x.date)),...adsDaily.keys()]);const daily=[...dates].sort().map(k=>{const d=abDate(k);const get=kind=>dailyMap.get(k+'|'+kind)||{amount:0,count:0};const a=adsDaily.get(k)||{};return[d,get('DEVENGAR').amount,get('VENTA TARJETAS').amount,get('DESCUENTO SOBRE VENTAS').amount,get('DEVENGAR').count,get('VENTA TARJETAS').count,get('DESCUENTO SOBRE VENTAS').count,a.RECARGAS||0,a['REDENCIONES CIA']||0,a['REDENCIONES TAQUILLA']||0]});
+ const centers=[...centerMap.values()].sort((a,b)=>abKey(a.date).localeCompare(abKey(b.date))||String(a.center).localeCompare(String(b.center))).map(a=>[a.date,a.center,a.count,a.onboard,a.ticket,a.prepaid,a.total]);
+ abAddSheet(wb,'MOVIMIENTOS JDE',['Tipo de reporte','Fecha operación','Fecha batch','DT','Documento','Explicación','Batch','Subledger','Campo LM / débito','Crédito','Débito numérico','Crédito numérico','Importe firmado','Usuario','Punto de venta'],jde,[28,15,15,10,14,46,14,14,18,18,18,18,18,16,18]);
+ abAddSheet(wb,'MOVIMIENTOS CIA',['Centro de pago','Descripción centro','Fecha','Ingreso abordo','Ingreso taquilla','Ingreso prepago','Ingreso total'],cia,[16,34,15,18,18,18,18]);
+ abAddSheet(wb,'ADS RECARGAS DETALLE',['Fecha','Zona administrativa','Punto de venta','Venta tarjetas','Recarga sin regalo','Recarga regalo','Recarga total'],adsRec,[15,28,48,18,20,18,18]);
+ abAddSheet(wb,'ADS REDENCIONES DETALLE',['Fecha','Zona administrativa','Punto de venta','Marca JDE','Número redención','Importe redención'],adsRed,[15,28,48,16,20,22]);
+ abAddSheet(wb,'RESUMEN DIARIO',['Fecha','JDE devengar','JDE venta tarjetas','JDE descuento ventas','Mov. devengar','Mov. venta','Mov. descuento','ADS recargas','ADS redenciones CIA','ADS redenciones taquilla'],daily,[15,20,22,24,16,16,18,18,22,26]);
+ abAddSheet(wb,'CIA CENTRO FECHA',['Fecha','Centro pago','Registros','Ingreso abordo','Ingreso taquilla','Ingreso prepago','Ingreso total'],centers,[15,16,14,18,18,18,18]);
+ const sugg=[['Recargas','Conciliar por fecha, punto de venta y batch; separar JDE devengar, venta de tarjetas y descuento sobre ventas antes de aplicar signos.'],['Redenciones CIA','Agrupar por clave de centro de pago + fecha. Usar Total Ingreso Prepago como importe candidato; conservar los demás componentes para auditoría.'],['Redenciones taquilla','Validar el mapeo de centros / puntos de venta JDE contra ADS ERPCO antes de compensar diferencias.'],['Catálogo','Mantener un catálogo controlado de centro JDE, centro CIA, punto de venta, región y recaudación; reportar claves sin correspondencia.'],['Signos','Conservar el signo original del mayor; documentar la naturaleza de cada cuenta antes de invertir importes.'],['Ajustes y saldo inactivo','Clasificar por cuenta, tipo batch, explicación, fecha LM y débito/crédito; validar contra saldo inicial del cierre anterior.'],['Diferencias','Separar diferencias por fecha, centro, batch, causa y estatus; no compensar automáticamente.'],['Estado','El libro incluye movimientos fuente y comparativos; no debe presentarse como cierre aprobado sin validar mapeos y saldos iniciales.']];
+ abAddSheet(wb,'SUGERENCIAS',['Tema','Regla recomendada'],sugg,[30,110]);
+ return {jde:jde.length,cia:cia.length,adsRec:adsRec.length,adsRed:adsRed.length};
+}
+async function downloadStyledWorkbook(){
+ if(!loaded)return;const btn=$('downloadBtn');btn.disabled=true;btn.textContent='Preparando Excel…';
+ try{
+  const response=await fetch('./PLANTILLA_AHORROBUS_NOVIEMBRE_2026.xlsx',{cache:'no-store'});if(!response.ok)throw Error('No se pudo cargar la plantilla Excel. Verifica que PLANTILLA_AHORROBUS_NOVIEMBRE_2026.xlsx esté publicada junto al index.html.');
+  const wb=new ExcelJS.Workbook();await wb.xlsx.load(await response.arrayBuffer());
+  // Repair broken references conservatively: only the subtotal with a clear adjacent range is rebuilt.
+  const diffSheet=wb.getWorksheet('DIFERENCIAS RECARGAS');if(diffSheet)diffSheet.getCell('P39').value={formula:'SUBTOTAL(9,P4:P38)'};
+  const infoSheet=wb.getWorksheet('Información');if(infoSheet){for(let r=228;r<=253;r++){const d=infoSheet.getCell(`H${r}`).value;if(d instanceof Date&&!isNaN(d)){infoSheet.getCell(`E${r}`).value=d.getDate();infoSheet.getCell(`F${r}`).value=d.getMonth()+1;infoSheet.getCell(`G${r}`).value=d.getDate();}}}
+  for(const sh of wb.worksheets){sh.eachRow(row=>row.eachCell(cell=>{if(cell.value&&typeof cell.value==='object'&&cell.value.formula&&String(cell.value.formula).includes('#REF!'))cell.value=null;}));}
+  const old=wb.getWorksheet('Resumen');if(old)old.name='Resumen Nov-2026 (REFERENCIA)';
+  const counts=addAccountingSheets(wb);
+  const control=wb.addWorksheet('CONTROL PROCESO',undefined,0);control.addRows([
+   ['AHORROBUS · CONTROL DEL PROCESO'],['Fecha de generación',new Date()],['ESTADO','MOVIMIENTOS FUENTE PROCESADOS · VALIDACIÓN CONTABLE REQUERIDA'],
+   ['Alcance',`Movimientos normalizados: JDE ${counts.jde}; CIA ${counts.cia}; ADS recargas ${counts.adsRec}; ADS redenciones ${counts.adsRed}.`],
+   ['Cruce CIA','Centro de pago + fecha; Total Ingreso Prepago se expone como base candidata.'],
+   ['Signos','Se conservan los signos del reporte JDE; no se invierten automáticamente.'],
+   ['Plantilla','Las pestañas originales se conservan como modelo de noviembre 2026. Resumen histórico renombrado como referencia.'],
+   ['Precaución','No se declara cierre conciliado sin validar correspondencias de centros, clasificación de taquilla y saldos iniciales.'],[],['ESTADO','CONTROL','RESULTADO']
+  ]);
+  loaded.checks.forEach(c=>control.addRow([c.status==='ok'?'OK':'REVISAR',c.title,c.detail]));
+  control.mergeCells('A1:C1');control.getRow(1).height=28;control.getCell('A1').font={bold:true,size:16,color:{argb:'FFFFFFFF'}};control.getCell('A1').fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF183448'}};
+  control.getColumn(1).width=24;control.getColumn(2).width=42;control.getColumn(3).width=100;control.views=[{state:'frozen',ySplit:9}];
+  const out=await wb.xlsx.writeBuffer();const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`AHORROBUS_Conciliacion_${new Date().toISOString().slice(0,10)}.xlsx`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  msg('message',`Excel generado con plantilla y movimientos: JDE ${counts.jde}, CIA ${counts.cia}, ADS recargas ${counts.adsRec}, ADS redenciones ${counts.adsRed}. Las diferencias se muestran como auxiliares; valida mapeos y saldos antes del cierre.`,'ok');
+ }catch(e){msg('message',e.message,'error')}finally{btn.disabled=false;btn.textContent='Descargar Excel'}
+}
+$('downloadBtn').onclick=downloadStyledWorkbook;
 renderSources();renderQueue();
