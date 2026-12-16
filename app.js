@@ -175,6 +175,16 @@ async function prepareTemplateForExcelJS(arrayBuffer){
  if(workbookEntry){let xml=await workbookEntry.async('string');xml=xml.replace(/<pivotCaches\b[^>]*>[\s\S]*?<\/pivotCaches>/g,'');zip.file('xl/workbook.xml',xml);}
  const typesEntry=zip.file('[Content_Types].xml');
  if(typesEntry){let xml=await typesEntry.async('string');xml=xml.replace(/<Override\b(?=[^>]*\bPartName="[^"]*(?:pivotTable|pivotCache|connections\.xml|calcChain\.xml)[^"]*")[^>]*\/>/g,'');zip.file('[Content_Types].xml',xml);}
+ // ExcelJS puede fallar al serializar reglas de formato condicional heredadas.
+ // Se eliminan solo de la copia temporal; permanecen los estilos directos de celdas,
+ // valores, fórmulas, colores, bordes, fuentes, anchos y alturas. La plantilla fuente no cambia.
+ const worksheetXmlPaths=Object.keys(zip.files).filter(path=>/^xl\/worksheets\/sheet\d+\.xml$/i.test(path));
+ for(const path of worksheetXmlPaths){
+  const entry=zip.file(path);if(!entry)continue;
+  let xml=await entry.async('string');
+  xml=xml.replace(/<conditionalFormatting\b[^>]*>[\s\S]*?<\/conditionalFormatting>/gi,'');
+  zip.file(path,xml);
+ }
  return await zip.generateAsync({type:'arraybuffer',compression:'DEFLATE',compressionOptions:{level:3}});
 }
 let lastExcelObjectUrl=null;
