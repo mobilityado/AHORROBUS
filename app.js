@@ -72,9 +72,9 @@ function abNum(v){if(typeof v==='number'&&Number.isFinite(v))return v;if(v===nul
 function abKey(d){return d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:''}
 function abAddSheet(wb,name,headers,rows,widths){
  const ws=wb.addWorksheet(name);ws.views=[{state:'frozen',ySplit:1}];ws.addRow(headers);
- rows.forEach(r=>ws.addRow(r));ws.autoFilter={from:{row:1,column:1},to:{row:1,column:headers.length}};
+ (Array.isArray(rows)?rows:[]).forEach(r=>ws.addRow(Array.isArray(r)?r:[]));ws.autoFilter={from:{row:1,column:1},to:{row:1,column:headers.length}};
  ws.getRow(1).height=32;ws.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'},name:'Aptos',size:10};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF183448'}};c.alignment={vertical:'middle',wrapText:true};c.border={bottom:{style:'medium',color:{argb:'FFE97832'}}}});
- widths.forEach((w,i)=>ws.getColumn(i+1).width=w);
+ (Array.isArray(widths)?widths:[]).forEach((w,i)=>ws.getColumn(i+1).width=w);
  for(let r=2;r<=ws.rowCount;r++){const row=ws.getRow(r);row.eachCell(c=>{c.font={name:'Aptos',size:9,color:{argb:'FF263746'}};c.alignment={vertical:'top'};if(r%2===0)c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF3F6F8'}};if(c.value instanceof Date)c.numFmt='dd/mm/yyyy';else if(typeof c.value==='number')c.numFmt='#,##0.00;[Red]-#,##0.00;–'});}
  return ws;
 }
@@ -145,7 +145,8 @@ function addExecutiveSummary(wb){
 }
 function addFormulaAudit(wb){
  const issues=[],errorPattern=/#(?:REF!|VALUE!|DIV\/0!|NAME\?|N\/A|NUM!|NULL!)/i;
- for(const sh of wb.worksheets){if(['FORMULAS POR REVISAR','CONTROL PROCESO'].includes(sh.name))continue;sh.eachRow(row=>row.eachCell(cell=>{
+ const sheets=Array.isArray(wb.worksheets)?wb.worksheets.filter(Boolean):[];
+ for(const sh of sheets){if(!sh||['FORMULAS POR REVISAR','CONTROL PROCESO'].includes(sh.name)||typeof sh.eachRow!=='function')continue;sh.eachRow(row=>row&&typeof row.eachCell==='function'&&row.eachCell(cell=>{
   const v=cell.value;if(v&&typeof v==='object'&&v.formula){const formula=String(v.formula),result=String(v.result??'');if(errorPattern.test(formula)||errorPattern.test(result))issues.push([sh.name,cell.address,formula,result]);}
   else if(typeof v==='string'&&errorPattern.test(v))issues.push([sh.name,cell.address,'',v]);
  }));}
@@ -157,6 +158,7 @@ function downloadStatus(text,kind=''){
  const el=$('downloadStatus');if(!el)return;el.textContent=text;el.className='download-status'+(kind?' '+kind:'');
 }
 async function downloadStyledWorkbook(){
+ let exportStage='inicio';
  if(!loaded){downloadStatus('Primero procesa correctamente los cinco reportes.','error');return;}
  const btn=$('downloadBtn'),fallback=$('downloadFallback');
  btn.disabled=true;btn.textContent='Generando archivo…';
@@ -164,9 +166,11 @@ async function downloadStyledWorkbook(){
  downloadStatus('Preparando el libro de Excel. En teléfonos puede tardar unos minutos; no cierres esta pantalla.');
  try{
   if(typeof ExcelJS==='undefined'||!ExcelJS.Workbook)throw Error('No se cargó la biblioteca ExcelJS. Comprueba tu conexión a internet y vuelve a abrir la página.');
+  exportStage='carga de plantilla';
   const response=await fetch('./PLANTILLA_AHORROBUS_NOVIEMBRE_2026.xlsx',{cache:'no-store'});
   if(!response.ok)throw Error(`No se pudo cargar la plantilla Excel (HTTP ${response.status}). Verifica que PLANTILLA_AHORROBUS_NOVIEMBRE_2026.xlsx esté publicada junto al index.html.`);
   downloadStatus('Plantilla cargada. Conservando formato y construyendo las hojas de conciliación…');
+  exportStage='lectura de plantilla';
   const wb=new ExcelJS.Workbook();
   await wb.xlsx.load(await response.arrayBuffer());
   wb.calcProperties.fullCalcOnLoad=true;wb.calcProperties.forceFullCalc=true;wb.calcProperties.calcMode='auto';
@@ -174,7 +178,12 @@ async function downloadStyledWorkbook(){
   if(diffSheet)diffSheet.getCell('P39').value={formula:'SUBTOTAL(9,P4:P38)'};
   const infoSheet=wb.getWorksheet('Información');
   if(infoSheet){for(let r=228;r<=253;r++){const d=infoSheet.getCell(`H${r}`).value;if(d instanceof Date&&!isNaN(d)){infoSheet.getCell(`E${r}`).value=d.getDate();infoSheet.getCell(`F${r}`).value=d.getMonth()+1;infoSheet.getCell(`G${r}`).value=d.getDate();}}}
-  const counts=addAccountingSheets(wb);addAuxiliarySheets(wb);addDailyCrossChecks(wb);addExecutiveSummary(wb);const formulaIssues=addFormulaAudit(wb);
+  exportStage='construcción de movimientos JDE, CIA y ADS';
+  const counts=addAccountingSheets(wb);
+  exportStage='incorporación de auxiliares';addAuxiliarySheets(wb);
+  exportStage='cruces diarios';addDailyCrossChecks(wb);
+  exportStage='resumen ejecutivo';addExecutiveSummary(wb);
+  exportStage='auditoría de fórmulas';const formulaIssues=addFormulaAudit(wb);
   const control=wb.addWorksheet('CONTROL PROCESO',undefined,0);
   control.addRows([
    ['AHORROBUS · CONTROL DEL PROCESO'],['Fecha de generación',new Date()],['ESTADO','PROCESO AUTOMATIZADO · REVISAR DIFERENCIAS Y FORMULAS IDENTIFICADAS'],
@@ -184,10 +193,11 @@ async function downloadStyledWorkbook(){
    ['Plantilla','Se conservan las 11 pestañas originales, incluidas Ajustes y Saldo Inactivo. El Resumen original permanece como referencia del libro de noviembre 2026.'],
    ['Saldos auxiliares',loaded.auxiliary?`Ajustes: inicial ${loaded.auxiliary.adjustments.opening}; movimiento ${loaded.auxiliary.adjustments.movement}; final ${loaded.auxiliary.adjustments.closing}. Saldo inactivo: inicial ${loaded.auxiliary.inactive.opening}; movimiento ${loaded.auxiliary.inactive.movement}; final ${loaded.auxiliary.inactive.closing}.`:'No disponibles.'],['Fórmulas con errores',String(formulaIssues.length)],['Precaución','El Resumen original se conserva como referencia del libro de noviembre 2026. El RESUMEN EJECUTIVO PROCESO refleja los reportes cargados. No se declara cierre aprobado sin validar las reglas contables y las fórmulas listadas.'],[],['ESTADO','CONTROL','RESULTADO']
   ]);
-  loaded.checks.forEach(c=>control.addRow([c.status==='ok'?'OK':'REVISAR',c.title,c.detail]));if(formulaIssues.length)control.addRow(['REVISAR','Fórmulas con referencias o errores',`Se listan ${formulaIssues.length} fórmula(s) en la hoja FORMULAS POR REVISAR. No se borraron ni se sustituyeron por supuestos.`]);
+  (Array.isArray(loaded.checks)?loaded.checks:[]).forEach(c=>control.addRow([c.status==='ok'?'OK':'REVISAR',c.title,c.detail]));if(formulaIssues.length)control.addRow(['REVISAR','Fórmulas con referencias o errores',`Se listan ${formulaIssues.length} fórmula(s) en la hoja FORMULAS POR REVISAR. No se borraron ni se sustituyeron por supuestos.`]);
   control.mergeCells('A1:C1');control.getRow(1).height=28;control.getCell('A1').font={bold:true,size:16,color:{argb:'FFFFFFFF'}};control.getCell('A1').fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF183448'}};
   control.getColumn(1).width=24;control.getColumn(2).width=42;control.getColumn(3).width=100;control.views=[{state:'frozen',ySplit:12}];
   downloadStatus('Generando el archivo XLSX. Esta es la etapa final…');
+  exportStage='serialización del archivo XLSX';
   const out=await wb.xlsx.writeBuffer();
   if(!out||!out.byteLength)throw Error('ExcelJS terminó sin producir datos para el archivo.');
   const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
@@ -202,7 +212,7 @@ async function downloadStyledWorkbook(){
   try{const a=document.createElement('a');a.href=lastExcelObjectUrl;a.download=filename;a.style.position='fixed';a.style.left='-10000px';document.body.appendChild(a);a.click();a.remove();}catch{}
  }catch(e){
   console.error('AHORROBUS Excel export:',e);
-  downloadStatus('No se pudo generar el Excel: '+(e?.message||String(e)), 'error');
+  downloadStatus(`No se pudo generar el Excel durante ${exportStage}: ${e?.message||String(e)}. Abre la consola del navegador (F12) y comparte el error completo si persiste.`, 'error');
  }finally{btn.disabled=false;btn.textContent='Descargar Excel'}
 }
 $('downloadBtn').onclick=downloadStyledWorkbook;
