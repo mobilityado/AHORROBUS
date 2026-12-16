@@ -153,14 +153,20 @@ function addFormulaAudit(wb){
  return issues;
 }
 let lastExcelObjectUrl=null;
+function downloadStatus(text,kind=''){
+ const el=$('downloadStatus');if(!el)return;el.textContent=text;el.className='download-status'+(kind?' '+kind:'');
+}
 async function downloadStyledWorkbook(){
- if(!loaded)return;
+ if(!loaded){downloadStatus('Primero procesa correctamente los cinco reportes.','error');return;}
  const btn=$('downloadBtn'),fallback=$('downloadFallback');
- btn.disabled=true;btn.textContent='Preparando Excel…';
- fallback.hidden=true;fallback.removeAttribute('href');
+ btn.disabled=true;btn.textContent='Generando archivo…';
+ fallback.hidden=true;fallback.removeAttribute('href');fallback.removeAttribute('download');
+ downloadStatus('Preparando el libro de Excel. En teléfonos puede tardar unos minutos; no cierres esta pantalla.');
  try{
+  if(typeof ExcelJS==='undefined'||!ExcelJS.Workbook)throw Error('No se cargó la biblioteca ExcelJS. Comprueba tu conexión a internet y vuelve a abrir la página.');
   const response=await fetch('./PLANTILLA_AHORROBUS_NOVIEMBRE_2026.xlsx',{cache:'no-store'});
-  if(!response.ok)throw Error('No se pudo cargar la plantilla Excel. Verifica que PLANTILLA_AHORROBUS_NOVIEMBRE_2026.xlsx esté publicada junto al index.html.');
+  if(!response.ok)throw Error(`No se pudo cargar la plantilla Excel (HTTP ${response.status}). Verifica que PLANTILLA_AHORROBUS_NOVIEMBRE_2026.xlsx esté publicada junto al index.html.`);
+  downloadStatus('Plantilla cargada. Conservando formato y construyendo las hojas de conciliación…');
   const wb=new ExcelJS.Workbook();
   await wb.xlsx.load(await response.arrayBuffer());
   wb.calcProperties.fullCalcOnLoad=true;wb.calcProperties.forceFullCalc=true;wb.calcProperties.calcMode='auto';
@@ -168,7 +174,6 @@ async function downloadStyledWorkbook(){
   if(diffSheet)diffSheet.getCell('P39').value={formula:'SUBTOTAL(9,P4:P38)'};
   const infoSheet=wb.getWorksheet('Información');
   if(infoSheet){for(let r=228;r<=253;r++){const d=infoSheet.getCell(`H${r}`).value;if(d instanceof Date&&!isNaN(d)){infoSheet.getCell(`E${r}`).value=d.getDate();infoSheet.getCell(`F${r}`).value=d.getMonth()+1;infoSheet.getCell(`G${r}`).value=d.getDate();}}}
-  // Las demás fórmulas originales se conservan y se enumeran si aún contienen #REF!.
   const counts=addAccountingSheets(wb);addAuxiliarySheets(wb);addDailyCrossChecks(wb);addExecutiveSummary(wb);const formulaIssues=addFormulaAudit(wb);
   const control=wb.addWorksheet('CONTROL PROCESO',undefined,0);
   control.addRows([
@@ -177,24 +182,28 @@ async function downloadStyledWorkbook(){
    ['Cruce CIA','Centro de pago + fecha; Total Ingreso Prepago se expone como base candidata.'],
    ['Signos','Se conservan los signos del reporte JDE; no se invierten automáticamente.'],
    ['Plantilla','Se conservan las 11 pestañas originales, incluidas Ajustes y Saldo Inactivo. El Resumen original permanece como referencia del libro de noviembre 2026.'],
-   ['Saldos auxiliares',loaded.auxiliary?`Ajustes: inicial ${loaded.auxiliary.adjustments.opening}; movimiento ${loaded.auxiliary.adjustments.movement}; final ${loaded.auxiliary.adjustments.closing}. Saldo inactivo: inicial ${loaded.auxiliary.inactive.opening}; movimiento ${loaded.auxiliary.inactive.movement}; final ${loaded.auxiliary.inactive.closing}.`:'No disponibles.'],['Fórmulas con #REF!',String(formulaIssues.length)],['Precaución','El Resumen original se conserva como referencia del libro de noviembre 2026. El RESUMEN EJECUTIVO PROCESO refleja los reportes cargados. No se declara cierre aprobado sin validar las reglas contables y las fórmulas listadas.'],[],['ESTADO','CONTROL','RESULTADO']
+   ['Saldos auxiliares',loaded.auxiliary?`Ajustes: inicial ${loaded.auxiliary.adjustments.opening}; movimiento ${loaded.auxiliary.adjustments.movement}; final ${loaded.auxiliary.adjustments.closing}. Saldo inactivo: inicial ${loaded.auxiliary.inactive.opening}; movimiento ${loaded.auxiliary.inactive.movement}; final ${loaded.auxiliary.inactive.closing}.`:'No disponibles.'],['Fórmulas con errores',String(formulaIssues.length)],['Precaución','El Resumen original se conserva como referencia del libro de noviembre 2026. El RESUMEN EJECUTIVO PROCESO refleja los reportes cargados. No se declara cierre aprobado sin validar las reglas contables y las fórmulas listadas.'],[],['ESTADO','CONTROL','RESULTADO']
   ]);
-  loaded.checks.forEach(c=>control.addRow([c.status==='ok'?'OK':'REVISAR',c.title,c.detail]));if(formulaIssues.length)control.addRow(['REVISAR','Fórmulas con referencias rotas',`Se listan ${formulaIssues.length} fórmula(s) en la hoja FORMULAS POR REVISAR. No se borraron ni se sustituyeron por supuestos.`]);
+  loaded.checks.forEach(c=>control.addRow([c.status==='ok'?'OK':'REVISAR',c.title,c.detail]));if(formulaIssues.length)control.addRow(['REVISAR','Fórmulas con referencias o errores',`Se listan ${formulaIssues.length} fórmula(s) en la hoja FORMULAS POR REVISAR. No se borraron ni se sustituyeron por supuestos.`]);
   control.mergeCells('A1:C1');control.getRow(1).height=28;control.getCell('A1').font={bold:true,size:16,color:{argb:'FFFFFFFF'}};control.getCell('A1').fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF183448'}};
   control.getColumn(1).width=24;control.getColumn(2).width=42;control.getColumn(3).width=100;control.views=[{state:'frozen',ySplit:12}];
+  downloadStatus('Generando el archivo XLSX. Esta es la etapa final…');
   const out=await wb.xlsx.writeBuffer();
+  if(!out||!out.byteLength)throw Error('ExcelJS terminó sin producir datos para el archivo.');
   const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   if(lastExcelObjectUrl)URL.revokeObjectURL(lastExcelObjectUrl);
   lastExcelObjectUrl=URL.createObjectURL(blob);
   const filename=`AHORROBUS_Conciliacion_${new Date().toISOString().slice(0,10)}.xlsx`;
-  // Deja un enlace visible y persistente: Chrome Android puede bloquear la descarga
-  // automática cuando el archivo se genera después de varias operaciones async.
   fallback.href=lastExcelObjectUrl;fallback.download=filename;fallback.hidden=false;
-  fallback.textContent='⬇ Toca aquí para descargar el Excel generado';
-  const a=document.createElement('a');a.href=lastExcelObjectUrl;a.download=filename;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
-  msg('message',`Excel preparado: JDE ${counts.jde}, CIA ${counts.cia}, ADS recargas ${counts.adsRec}, ADS redenciones ${counts.adsRed}. Si no comenzó la descarga automáticamente, utiliza el enlace naranja que aparece junto al botón.`,'ok');
- }catch(e){msg('message','No se pudo generar el Excel: '+(e?.message||e),'error')}
- finally{btn.disabled=false;btn.textContent='Descargar Excel'}
+  fallback.textContent='⬇ TOCA AQUÍ PARA GUARDAR EL EXCEL';
+  downloadStatus(`Excel listo (${(blob.size/1048576).toFixed(1)} MB). Si no se descargó automáticamente, toca el enlace naranja de abajo.`, 'ok');
+  // En móviles el navegador puede bloquear una descarga iniciada después de operaciones asíncronas.
+  // El enlace visible queda disponible para un segundo toque directo del usuario.
+  try{const a=document.createElement('a');a.href=lastExcelObjectUrl;a.download=filename;a.style.position='fixed';a.style.left='-10000px';document.body.appendChild(a);a.click();a.remove();}catch{}
+ }catch(e){
+  console.error('AHORROBUS Excel export:',e);
+  downloadStatus('No se pudo generar el Excel: '+(e?.message||String(e)), 'error');
+ }finally{btn.disabled=false;btn.textContent='Descargar Excel'}
 }
 $('downloadBtn').onclick=downloadStyledWorkbook;
 renderSources();renderQueue();
