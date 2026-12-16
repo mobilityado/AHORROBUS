@@ -153,6 +153,30 @@ function addFormulaAudit(wb){
  if(issues.length)abAddSheet(wb,'FORMULAS POR REVISAR',['Hoja','Celda','Fórmula','Error / resultado'],issues,[28,14,90,24]);
  return issues;
 }
+// ExcelJS no puede volver a serializar de forma fiable los PivotTables / PivotCaches de la plantilla AHORROBUS.
+// Se conserva el contenido visible de las hojas y se retiran solo las relaciones/partes de pivote y conexiones
+// externas antes de abrir el libro. Así se evita el error interno "Cannot read properties of undefined (reading forEach)".
+async function prepareTemplateForExcelJS(arrayBuffer){
+ if(typeof JSZip==='undefined')throw Error('No se cargó JSZip; no se puede preparar la plantilla para Excel.');
+ const zip=await JSZip.loadAsync(arrayBuffer);
+ const removePaths=Object.keys(zip.files).filter(path=>
+  /^xl\/pivotTables\//i.test(path)||/^xl\/pivotCache\//i.test(path)||
+  /^xl\/connections\.xml$/i.test(path)||/^xl\/calcChain\.xml$/i.test(path)
+ );
+ for(const path of removePaths)zip.remove(path);
+ const relFiles=Object.keys(zip.files).filter(path=>path.endsWith('.rels'));
+ for(const path of relFiles){
+  const entry=zip.file(path);if(!entry)continue;
+  let xml=await entry.async('string');
+  xml=xml.replace(/<Relationship\b(?=[^>]*\bType="[^"]*(?:pivotTable|pivotCacheDefinition|\/connections|\/calcChain)[^"]*")[^>]*\/>/g,'');
+  zip.file(path,xml);
+ }
+ const workbookEntry=zip.file('xl/workbook.xml');
+ if(workbookEntry){let xml=await workbookEntry.async('string');xml=xml.replace(/<pivotCaches\b[^>]*>[\s\S]*?<\/pivotCaches>/g,'');zip.file('xl/workbook.xml',xml);}
+ const typesEntry=zip.file('[Content_Types].xml');
+ if(typesEntry){let xml=await typesEntry.async('string');xml=xml.replace(/<Override\b(?=[^>]*\bPartName="[^"]*(?:pivotTable|pivotCache|connections\.xml|calcChain\.xml)[^"]*")[^>]*\/>/g,'');zip.file('[Content_Types].xml',xml);}
+ return await zip.generateAsync({type:'arraybuffer',compression:'DEFLATE',compressionOptions:{level:3}});
+}
 let lastExcelObjectUrl=null;
 function downloadStatus(text,kind=''){
  const el=$('downloadStatus');if(!el)return;el.textContent=text;el.className='download-status'+(kind?' '+kind:'');
@@ -169,10 +193,14 @@ async function downloadStyledWorkbook(){
   exportStage='carga de plantilla';
   const response=await fetch('./PLANTILLA_AHORROBUS_NOVIEMBRE_2026.xlsx',{cache:'no-store'});
   if(!response.ok)throw Error(`No se pudo cargar la plantilla Excel (HTTP ${response.status}). Verifica que PLANTILLA_AHORROBUS_NOVIEMBRE_2026.xlsx esté publicada junto al index.html.`);
-  downloadStatus('Plantilla cargada. Conservando formato y construyendo las hojas de conciliación…');
+  downloadStatus('Plantilla cargada. Preparando el libro y sus tablas dinámicas heredadas…');
   exportStage='lectura de plantilla';
   const wb=new ExcelJS.Workbook();
-  await wb.xlsx.load(await response.arrayBuffer());
+  const originalTemplate=await response.arrayBuffer();
+  exportStage='preparación de tablas dinámicas heredadas';
+  const compatibleTemplate=await prepareTemplateForExcelJS(originalTemplate);
+  exportStage='lectura de plantilla compatible';
+  await wb.xlsx.load(compatibleTemplate);
   wb.calcProperties.fullCalcOnLoad=true;wb.calcProperties.forceFullCalc=true;wb.calcProperties.calcMode='auto';
   const diffSheet=wb.getWorksheet('DIFERENCIAS RECARGAS');
   if(diffSheet)diffSheet.getCell('P39').value={formula:'SUBTOTAL(9,P4:P38)'};
@@ -190,7 +218,7 @@ async function downloadStyledWorkbook(){
    ['Alcance',`Movimientos normalizados: JDE ${counts.jde}; CIA ${counts.cia}; ADS recargas ${counts.adsRec}; ADS redenciones ${counts.adsRed}.`],
    ['Cruce CIA','Centro de pago + fecha; Total Ingreso Prepago se expone como base candidata.'],
    ['Signos','Se conservan los signos del reporte JDE; no se invierten automáticamente.'],
-   ['Plantilla','Se conservan las 11 pestañas originales, incluidas Ajustes y Saldo Inactivo. El Resumen original permanece como referencia del libro de noviembre 2026.'],
+   ['Plantilla','Se conservan las 11 pestañas originales, incluidas Ajustes y Saldo Inactivo. Las tablas dinámicas y conexiones externas de la plantilla se convierten a sus datos visibles para evitar incompatibilidad de serialización; sus valores mostrados se conservan como datos estáticos. El Resumen original permanece como referencia del libro de noviembre 2026.'],
    ['Saldos auxiliares',loaded.auxiliary?`Ajustes: inicial ${loaded.auxiliary.adjustments.opening}; movimiento ${loaded.auxiliary.adjustments.movement}; final ${loaded.auxiliary.adjustments.closing}. Saldo inactivo: inicial ${loaded.auxiliary.inactive.opening}; movimiento ${loaded.auxiliary.inactive.movement}; final ${loaded.auxiliary.inactive.closing}.`:'No disponibles.'],['Fórmulas con errores',String(formulaIssues.length)],['Precaución','El Resumen original se conserva como referencia del libro de noviembre 2026. El RESUMEN EJECUTIVO PROCESO refleja los reportes cargados. No se declara cierre aprobado sin validar las reglas contables y las fórmulas listadas.'],[],['ESTADO','CONTROL','RESULTADO']
   ]);
   (Array.isArray(loaded.checks)?loaded.checks:[]).forEach(c=>control.addRow([c.status==='ok'?'OK':'REVISAR',c.title,c.detail]));if(formulaIssues.length)control.addRow(['REVISAR','Fórmulas con referencias o errores',`Se listan ${formulaIssues.length} fórmula(s) en la hoja FORMULAS POR REVISAR. No se borraron ni se sustituyeron por supuestos.`]);
