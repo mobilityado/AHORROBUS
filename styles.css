@@ -10,3 +10,5 @@
 .tab-hint{font-size:9px;color:#728397;margin:-5px 0 12px;padding-left:3px}
 .sheet-caption{display:flex;align-items:center;justify-content:space-between;background:#0b3766;color:white;border-radius:8px 8px 0 0;padding:11px 14px;font-size:10px;font-weight:800;letter-spacing:.5px}
 .sheet-caption small{font-size:8px;color:#c5d7e8;font-weight:500}
+.download-fallback{display:inline-block;margin:10px 0 0;padding:10px 14px;border-radius:8px;background:#f0782d;color:#fff!important;font-weight:700;text-decoration:none;cursor:pointer}
+.download-fallback[hidden]{display:none}
